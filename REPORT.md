@@ -5,6 +5,37 @@ An original lane-crossing arcade game at the Arkansas Alligator Farm and Petting
 - **Mechanics:** six gator behaviours, lure tosses, washing snacks in the springs, tail-ring lives, a streak multiplier, three stars per level, a hidden ball in every level and a Farm Notebook of sourced facts.
 - **Platforms:** desktop and touch phones, with keyboard, touch and gamepad input.
 
+## Fix: panel button row overflowed narrow screens (2026-12-11, branch `fix/map-panel-overflow`)
+
+**Problem.** On every platform, at widths up to 520 px (phones held upright), the sticky button row at the foot of a panel
+kept the wide panel's side margins (-22 px) while the narrow panel's padding is 14 px. The row reached 8 px past each side of
+the panel, so the panel scrolled 8 px sideways under a finger, and 4 px past its bottom (its `bottom` and bottom margin were
+-18 px against a 14 px padding). It showed on the farm map (the case the Android fix noted) and on every panel with such a
+row: How to Play, Settings, Farm Notebook, Credits, Moonlight Run scores, Records, Trophies, and the level won and lost
+panels. The pause panel and the title have no such row.
+
+**Change** (`src/styles/main.css`, one rule in the existing `@media (max-width: 520px)` block): the row's side and bottom
+margins and its sticky `bottom` match the narrow padding (`bottom: -14px; margin: 14px -14px -14px`), and its side padding
+goes from 12 px to 4 px so the space for its buttons stays exactly as wide and they wrap as before.
+
+**Measured** (Chromium, 13 scenes each, Android class off and on):
+
+| Size | Before | After |
+|---|---|---|
+| 360x780, 390x844, 412x915 | every panel with a button row scrolls 8 px sideways; Credits, Scores, Fail (and Win at 412) scroll 4 px down | 0 px sideways, 0 px extra down; the buttons keep their x and width, and sit 4 px higher (2 px on panels centred on screen) |
+| 915x412, 863x256, 844x300, 1280x800, 1440x900 | | every button, panel and heading box identical to `origin/main` (130 of 130 screens) |
+
+**Short landscape, checked, not changed** (863x256 and 844x300; nothing reaches past a side there): the title at 863x256 is
+51 px taller than the frame, so Credits sits 9 px below the fold behind the "scroll for more" cue (S2-10); the pause panel at
+863x256 shows Resume and Restart and scrolls to Help, Settings and Quit (Settings and Quit at 844x300), with the panel's
+"scroll for more" cue; the map, Settings and Trophies scroll their lists under the sticky Back row as at every size. All
+are reachable by scrolling; fitting them would need a compact short-landscape layout, outside this change.
+
+**Tests.** `tests/android-edge.test.mjs`: android-01's map check is absolute again (nothing overflows sideways, with no
+allowance for the same screen without the insets); new android-06 opens all eleven panels at 360x780, 390x844, 412x915,
+863x256 and 844x300 with Android off and on and checks no sideways overflow, every panel inside the viewport and the button
+row inside its panel.
+
 ## Fix: Android Back gesture could leave the game (2026-12-10, branch `fix/android-edge-back`)
 
 **Cause.** Android with gesture navigation reads a touch that starts in the outer ~24 dp of either side edge and moves inward
@@ -46,9 +77,8 @@ iOS has no side-edge Back gesture, so this is Android only.
   `contextlost` (pause the run, stop drawing) and `contextrestored` (and checks `isContextLost()` when the tab becomes visible
   again): it drops the scaled copies, sizes the canvas again and redraws.
 - **Clipped controls.** None found at the three sizes; nothing changed for it.
-- **Not changed.** On every platform the farm map's sticky Back row reaches 8 px past a panel narrower than 520 px (its
-  margin is -22 px, the narrow panel's padding 14 px), so the panel can be nudged 8 px sideways. It predates this fix and the
-  insets do not add to it; the test checks the Android map against the same screen without the insets.
+- **Not changed here.** On every platform the farm map's sticky Back row reached 8 px past a panel narrower than 520 px. It
+  predated this fix and was fixed on 2026-12-11 (section above); android-01 now checks that nothing overflows sideways.
 
 **Tests.** New `tests/android-edge.test.mjs` (android-01..05): button insets at 412x915, 915x412 and 863x256 with
 `html.android` on the title, the map, in play (Lure on either side) and on the pause panel, with no sideways overflow and the

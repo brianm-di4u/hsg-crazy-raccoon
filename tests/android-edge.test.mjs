@@ -19,14 +19,17 @@ const buttons = (t) => t.page.evaluate(() => [...document.querySelectorAll('#scr
   return { id: e.id || e.dataset.act || e.textContent.trim().slice(0, 20), l: q.left, r: innerWidth - q.right, t: q.top, b: innerHeight - q.bottom, w: q.width };
 }));
 const sideOverflow = (t) => t.page.evaluate(() => Math.max(document.documentElement.scrollWidth - innerWidth, ...[...document.querySelectorAll('.panel, .title-wrap, .hud .top')].map((e) => e.scrollWidth - e.clientWidth)));
-// base: the sideways overflow the same screen has without the Android insets (the map panel's sticky footer reaches 8 px past
-// a narrow panel on every platform, a known quirk this fix does not touch); the insets must not add to it
-async function clearOfStrips(t, tag, base = 0) {
+// every visible panel, the title column and the HUD row: their boxes, so a test can see each one sits inside the viewport
+const panelBoxes = (t) => t.page.evaluate(() => [...document.querySelectorAll('.panel, .title-wrap, .hud .top')].filter((e) => e.getBoundingClientRect().width > 0 && !e.closest('[hidden]')).map((e) => {
+  const q = e.getBoundingClientRect();
+  return { cls: e.className, l: q.left, r: innerWidth - q.right };
+}));
+async function clearOfStrips(t, tag) {
   const bs = await buttons(t);
   t.expect(bs.length > 0, `${tag}: buttons found`);
   for (const b of bs) t.expect(b.l >= GUARD - 0.5 && b.r >= GUARD - 0.5, `${tag}: "${b.id}" clears both side strips (left ${b.l.toFixed(0)}, right ${b.r.toFixed(0)})`);
   const over = await sideOverflow(t);
-  t.expect(over <= base + 1, `${tag}: the insets add no sideways overflow (${over}px, ${base}px without them)`);
+  t.expect(over <= 0, `${tag}: nothing overflows sideways (${over}px)`);
   return bs;
 }
 // the HUD's top row: the pills and the pause button side by side, none on top of another
@@ -54,10 +57,7 @@ export const tests = [
         await clearOfStrips(t, `${tag} title`);
         await t.shot(`android-title-${tag}`);
         await t.game('scene', 'map'); await t.waitFrames(3);
-        await bg(t, { android: false }); await t.waitFrames(2);
-        const mapBase = await sideOverflow(t);
-        await bg(t, { android: true }); await t.waitFrames(2);
-        await clearOfStrips(t, `${tag} map`, mapBase);
+        await clearOfStrips(t, `${tag} map`);
         for (const side of ['right', 'left']) {
           await t.game('setState', { settings: { lureSide: side } });
           await t.game('newGame', { mode: 'endless', seed: 3 }); await t.game('pause'); await t.waitFrames(3);
@@ -226,6 +226,41 @@ export const tests = [
       const px = await t.page.evaluate(() => { const c = document.getElementById('view'), g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4 * 97) if (d[i] > 0) n++; return n; });
       t.expect(px > 100, `the farm canvas has a picture again (${px} sampled pixels)`);
       await t.shot('after-context-restore');
+    },
+  },
+  {
+    name: 'android-06 every menu panel fits inside the viewport on narrow phones and the short site-player frames, Android on and off',
+    viewports: ['desktop'],
+    async run(t) {
+      // the sticky button row at the foot of a panel once kept the wide panel's -22 px side margins in the narrow layout
+      // (padding 14 px), so it reached 8 px past each side of the panel and the panel could be nudged sideways (2026-12-11)
+      await t.game('act', 'unlockAll');
+      const scenes = ['map', 'help', 'settings', 'notebook', 'credits', 'scores', 'records', 'trophies', 'pause', 'win', 'fail'];
+      for (const android of [false, true]) {
+        await bg(t, { android });
+        for (const [w, h] of [[360, 780], [390, 844], [412, 915], [863, 256], [844, 300]]) {
+          await sizeTo(t, w, h);
+          for (const sc of scenes) {
+            const tag = `${android ? 'Android' : 'no Android'} ${w}x${h} ${sc}`;
+            await t.game('scene', sc); await t.waitFrames(3);
+            const over = await sideOverflow(t);
+            t.expect(over <= 0, `${tag}: nothing overflows sideways (${over}px)`);
+            const ps = await panelBoxes(t);
+            t.expect(ps.some((p) => /panel/.test(p.cls)), `${tag}: a panel is up`);
+            for (const p of ps) t.expect(p.l >= -0.5 && p.r >= -0.5, `${tag}: "${p.cls}" inside the viewport (left ${p.l.toFixed(0)}, right ${p.r.toFixed(0)})`);
+            const row = await t.page.evaluate(() => {
+              const pn = [...document.querySelectorAll('.panel')].find((e) => e.getBoundingClientRect().width > 0), r = pn && pn.querySelector(':scope > .menu.row:last-child');
+              if (!r) return null;
+              const a = pn.getBoundingClientRect(), b = r.getBoundingClientRect();
+              return { l: b.left - a.left, r: a.right - b.right };
+            });
+            if (row) t.expect(row.l >= -0.5 && row.r >= -0.5, `${tag}: the panel's button row stays inside it (left ${row.l.toFixed(0)}, right ${row.r.toFixed(0)})`);
+            if (sc === 'map' && !android) await t.shot(`panel-fit-map-${w}x${h}`);
+            if (sc === 'win' && android && w < 520) await t.shot(`panel-fit-win-android-${w}x${h}`);
+          }
+        }
+      }
+      await bg(t, { android: false });
     },
   },
 ];

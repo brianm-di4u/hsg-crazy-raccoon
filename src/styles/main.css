@@ -186,6 +186,7 @@ body.reduced .mult.pop { animation: none; }
   .cols { grid-template-columns: 1fr; }
   .logo .w1 { font-size: calc(44px * var(--text-scale)); } .logo .w2 { font-size: calc(54px * var(--text-scale)); }
   .panel { padding: 18px 14px 14px; }
+  .panel > .menu.row:last-child { bottom: -14px; margin: 14px -14px -14px; padding-left: 4px; padding-right: 4px; } /* the sticky button row meets the narrow panel's 14 px padding instead of reaching 8 px past each side and 4 px past the bottom; its buttons keep their width */
   .panel h2 { font-size: calc(26px * var(--text-scale)); }
   .pill { padding: 4px 8px; min-height: 40px; }
   .hud .sub { top: calc(max(6px, env(safe-area-inset-top)) + 50px); }
