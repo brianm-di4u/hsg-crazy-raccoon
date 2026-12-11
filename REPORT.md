@@ -5,6 +5,59 @@ An original lane-crossing arcade game at the Arkansas Alligator Farm and Petting
 - **Mechanics:** six gator behaviours, lure tosses, washing snacks in the springs, tail-ring lives, a streak multiplier, three stars per level, a hidden ball in every level and a Farm Notebook of sourced facts.
 - **Platforms:** desktop and touch phones, with keyboard, touch and gamepad input.
 
+## Fix: Android Back gesture could leave the game (2026-12-10, branch `fix/android-edge-back`)
+
+**Cause.** Android with gesture navigation reads a touch that starts in the outer ~24 dp of either side edge and moves inward
+as Back (a CSS px is a dp in Android Chrome). Back leaves the page, and when the game was the tab's first page it closes the
+tab, which a player reads as the browser exiting. A scan in Chromium emulating Android found two kinds of exposure here:
+- **Buttons in the strip.** In play the pause button sat 10 px from the right edge at 412x915, 915x412 and 863x256 (the
+  site player's landscape frame), so a tap on it that drifted was taken as Back. The Lure button sat 12 px from its edge. On
+  the sideways title at 863x256 the right-hand menu column (Play, Daily Run, Farm Notebook, Settings, Credits) was 12 px from
+  the right edge.
+- **The swipe surface.** Hops are swipes (or taps) that may start anywhere on the full-screen farm (`initTouch` in
+  `src/js/ui/input.js`). A hop to the right that starts near the left edge is exactly the Back gesture, and that surface
+  cannot be moved out of its way.
+
+iOS has no side-edge Back gesture, so this is Android only.
+
+**Fixes.**
+- **Edge insets, Android only** (`src/styles/main.css`). At startup `html.android` is set from the user agent. Under it
+  (`--edge-guard: 32px`) the HUD rows, the Lure button (either side) and the menu and panel layer (`.screens`) keep 32 px
+  clear at both side edges, with the `env(safe-area-inset-*)` terms kept. iOS and desktop pixels are unchanged.
+
+  | Control | Before | After (Android) |
+  |---|---|---|
+  | Pause button, in play, all three sizes | 10 px from the right | 32 px |
+  | Tail-ring pill (left of the HUD row) | 10 px | 32 px |
+  | Lure button (right, or left with the left-hand setting) | 12 px | 32 px |
+  | Title menu column at 863x256, and every panel (map, pause, results) | 12 px | 32 px |
+
+- **Back guard, Android only, while a run is live** (`src/js/main.js`). A run counts as live in play, with the run's phase
+  still `play` and no level card up; the title, the map, the level card and the results panels are never guarded. The first
+  press (`pointerup`, `click` or `keydown`, trusted events only) in a live run pushes one history entry. A Back then lands on it:
+  - an open panel (pause, or Settings or How to Play opened from it) closes the way Esc closes it (the pause panel resumes);
+  - otherwise the run pauses on its normal pause panel and a notice says "Go back again to leave the game." The touch in
+    progress is dropped, so a hop the swipe queued does not happen.
+  The entry is never put back on its own, so the next Back leaves as usual, and the next press arms it again. When a run ends
+  (level won or lost, Moonlight Run over) or the game returns to the title or the map, the game steps off an armed entry, so
+  no dead entry is left. Inside the site player the entry belongs to the game frame's joint session history.
+- **Canvas context loss.** The farm is drawn on one 2D canvas, but the renderer keeps pre-scaled copies of the painted art in
+  offscreen canvases (`Renderer.scaled`), which come back blank when Chrome's GPU process restarts. The canvas now listens for
+  `contextlost` (pause the run, stop drawing) and `contextrestored` (and checks `isContextLost()` when the tab becomes visible
+  again): it drops the scaled copies, sizes the canvas again and redraws.
+- **Clipped controls.** None found at the three sizes; nothing changed for it.
+- **Not changed.** On every platform the farm map's sticky Back row reaches 8 px past a panel narrower than 520 px (its
+  margin is -22 px, the narrow panel's padding 14 px), so the panel can be nudged 8 px sideways. It predates this fix and the
+  insets do not add to it; the test checks the Android map against the same screen without the insets.
+
+**Tests.** New `tests/android-edge.test.mjs` (android-01..05): button insets at 412x915, 915x412 and 863x256 with
+`html.android` on the title, the map, in play (Lure on either side) and on the pause panel, with no sideways overflow and the
+HUD row not overlapping; off Android the pause button keeps its 10 px and no control is clipped; the Back guard (Back closes
+the pause panel without a notice, a stray Back is caught once with the run paused and untouched and the notice shown, and the
+next Back leaves the page); the guard stays down on the title and the level card, arms from Go, and steps off when the run
+goes to the title, a level is won or a Moonlight Run ends; the run pauses on a context loss and recovers once on restore. New
+hooks: `backGuard()`, `canvasLoss()` (MECHANICS §13).
+
 ## Acceptance criteria
 All 37 PRD criteria are covered by the test matrix in `DEV-PLAN.md`.
 

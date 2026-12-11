@@ -138,3 +138,4 @@ mulberry32 (`src/js/rng.js`). Streams: `sim` (level jaw phase offsets when unspe
 | `scene(name)` | `title`, `map`, `play`/`game`, `help`, `settings`, `pause`, `win`, `fail`, `endless`, `scores`, `notebook`, `credits` |
 | `newGame(opts)` | `{level: id \| n, mode: 'campaign' \| 'endless', seed, assist}` |
 | `act(name, …)` | `'hop', dir` · `'lure'` · `'input', dir` (held, for the solver's replay) · `'replay', moves` · `'hash'` · `'clock', ms` (freeze the render clock for shots) · `'solve'` (the solver's plan for this level) · `'unlockAll'` · `'clearSave'` · `'hud', bool` · `'fxCount'` · `'gatorAt', row` |
+| `backGuard(opts)`, `canvasLoss()` | (2026-12 Android fix) the Android Back guard `{android, armed, onEntry, live, arms, caught}`; `opts.android` turns the Android behaviour (the guard and the `html.android` edge insets) on or off, `opts.arm` arms it now if a run is live. The canvas context-loss state `{lost, recoveries}` |

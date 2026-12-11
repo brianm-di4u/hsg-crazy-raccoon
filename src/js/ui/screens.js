@@ -73,7 +73,7 @@ export class Screens {
     const el = [...this.root.querySelectorAll('button')].find((b) => `${b.dataset.act}|${b.dataset.k}|${b.dataset.v}` === key);
     if (el) el.focus({ preventScroll: true });
   }
-  hide() { this.cur = null; this.root.innerHTML = ''; this.root.className = 'screens'; delete document.body.dataset.screen; }
+  hide() { if (this.cur) this.closedAt = performance.now(); this.cur = null; this.root.innerHTML = ''; this.root.className = 'screens'; delete document.body.dataset.screen; }
   nav(m) {
     if (!this.cur) return false;
     const btns = [...this.root.querySelectorAll('button:not([disabled])')];

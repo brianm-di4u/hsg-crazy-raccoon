@@ -25,6 +25,10 @@ export function installHooks(App, api) {
     audioList() { return api.audioList(); },
     audioRender(name, seconds, wantWav, opts) { return api.audioRender(name, seconds, wantWav, opts); },
     getState: summary,
+    // Android Back guard (main.js): {android: true|false} turns the Android behaviour (the guard and the html.android edge
+    // insets) on or off for a test; {arm: true} arms it now if a run is live
+    backGuard(o) { return api.backGuard(o); },
+    canvasLoss() { return api.canvasLoss(); }, // canvas context-loss recovery: {lost, recoveries}
     setState(s = {}) {
       if (s.settings) { Object.assign(App.save.settings, s.settings); api.applySettings(); }
       if (s.save) { Object.assign(App.save, s.save); api.persist(); }
