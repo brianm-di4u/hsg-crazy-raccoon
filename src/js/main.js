@@ -10,7 +10,7 @@ import { loadArt } from './gfx/art.js';
 import { Hud } from './ui/hud.js';
 import { Screens, esc } from './ui/screens.js';
 import { dateKey, dailySeed, dayLabel, award, backfill, ACHIEVEMENTS, costumeUnlocked, activeCostume, nextUnlock, recordDaily } from './progress.js';
-import { initInput, initTouch, pollGamepads, readIntent, consumePause, consumeMenu, setEnabled, holdHop } from './ui/input.js';
+import { initInput, initTouch, pollGamepads, readIntent, consumePause, consumeMenu, setEnabled, holdHop, cancelTouch } from './ui/input.js';
 import { initAudio, setAudio, sfx, sfxAt, playTheme, setTension, setAmbience, duckMusic, audioState, audioList, renderAudio, pumpAudio, noiseStats, holdMusic, suspendAudio, resumeAudio } from './ui/audio.js';
 import { loadSave, writeSave, DEFAULT_SAVE, storageBlocked, saveIsNewer } from './save.js';
 import { makeRng, hashStr } from './rng.js';
@@ -29,6 +29,8 @@ const SLOW_FRAME = 0.026; // a median frame over this long (under about 38 per s
 const QUALITY_FRAMES = 90, FX_LITE = 0.5; // frames in the window (1.5 s at 60); the share of particles the light picture keeps
 const TITLE_FRAME_MS = 30; // the title and the menus behind it are redrawn about 30 times a second at most, not on every frame of a 60 or 144 Hz screen (S6-10)
 const TITLE_REST_S = 60; // and after this long with no key, tap, move or menu action the title stops redrawing until the next one (S6-10)
+// Android browsers turn a swipe in from either side edge into Back (see --edge-guard in main.css and the Back guard below).
+const IS_ANDROID = /Android/i.test(navigator.userAgent || '');
 const NEWER_NOTE = 'This visit is not being saved, because your save comes from a newer version of the game.';
 const THEME_MUSIC = { day: 'day', noon: 'noon', barn: 'barn', night: 'night' };
 // the ambience scene for each level theme (the music has the theme's own name)
@@ -106,13 +108,24 @@ function persist(options) {
 // ---------------------------------------------------------------------------------------------------------------
 // achievements (S3-05): earned by play the game sees; a short toast that never stops the game, with its cue
 const toastEl = document.getElementById('toast'), toastQ = [];
-let toastBusy = false;
+let toastBusy = false, toastTimer = 0, toastCur = null;
+function toastShow(item, html) {
+  toastBusy = true; toastCur = item;
+  toastEl.innerHTML = html; toastEl.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toastEl.classList.remove('on'); toastCur = null; toastTimer = setTimeout(toastNext, 300); }, 3000);
+}
 function toastNext() {
   const a = toastQ.shift();
   if (!a) { toastBusy = false; return; }
-  toastBusy = true;
-  toastEl.innerHTML = `<b>Achievement: ${esc(a.name)}</b><span>${esc(a.how)}</span>`; toastEl.classList.add('on');
-  setTimeout(() => { toastEl.classList.remove('on'); setTimeout(toastNext, 300); }, 3000);
+  toastShow(a, `<b>Achievement: ${esc(a.name)}</b><span>${esc(a.how)}</span>`);
+}
+// a notice the player needs now (the Android Back guard's "go back again"): it takes the toast at once, and an achievement
+// it cuts short is shown again after it
+function notice(text) {
+  if (toastCur) toastQ.unshift(toastCur);
+  toastShow(null, `<b>${esc(text)}</b>`);
+  App.say(text);
 }
 function earn(id) {
   if (!award(App.save, id, App.today())) return false;
@@ -205,6 +218,7 @@ function beginPlay(grace = true) {
 }
 
 function showTitle() {
+  disarmBackGuard();
   App.run = null; App.level = null; App.scene = 'title'; document.body.dataset.scene = 'title'; lastInput = App.time;
   hud.show(false); setEnabled(false);
   // attract mode: a bot crosses level 1 behind the title (ambient: isIdle ignores it)
@@ -483,11 +497,12 @@ function handleEvents(run) {
       default: break;
     }
   }
-  if (run.phase !== 'play' && !App.endAt) App.endAt = App.time + (App.clock != null ? 0 : 1.0);
+  if (run.phase !== 'play' && !App.endAt) { App.endAt = App.time + (App.clock != null ? 0 : 1.0); disarmBackGuard(); } // a finished run has nothing left to lose: Back leaves at once
 }
 
 function frame(now) {
-  rafId = 0; inFrame = true;
+  rafId = 0; if (canvasLost) return; // a lost canvas draws nothing; recoverCanvas() starts the loop again
+  inFrame = true;
   try {
     const dtw = Math.min(0.1, (now - last) / 1000), raw = (now - last) / 1000; last = now;
     App.time = App.clock != null ? App.clock : App.time + dtw;
@@ -586,8 +601,69 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { pauseGame(); suspendAudio(); } else { resumeAudio(App.paused); kick(); }
 });
 
+// ---------------------------------------------------------------------------------------------------------------
+// Android Back guard. Android's Back (a swipe in from either side edge, or the Back key) leaves the page, and on a tab's first
+// page it closes the tab. Hops are swipes that may start anywhere on the farm, so a hop to the right that starts near the left
+// edge is exactly that gesture and cannot be moved out of its way. While a run is live the game keeps one extra history entry:
+// the first Back lands on it, closes an open panel or pauses the run and says how to leave, and the next Back leaves as usual.
+// The entry is pushed from a press (Chrome skips entries pushed without one) and never put back on its own.
+const BG = { android: IS_ANDROID, armed: false, skip: 0, arms: 0, caught: 0 };
+const onGuardEntry = () => { try { return !!(history.state && history.state.hsgGuard); } catch (e) { return false; } };
+const backGuardLive = () => BG.android && App.scene === 'play' && !!App.run && App.run.phase === 'play' && screens.cur !== 'intro';
+function armBackGuard() {
+  if (BG.armed || !backGuardLive()) return;
+  try { history.pushState({ hsgGuard: 1 }, ''); BG.armed = true; BG.arms++; } catch (e) { /* history locked (a sandboxed frame) */ }
+}
+function disarmBackGuard() {
+  if (!BG.armed) return;
+  BG.armed = false;
+  // step off the entry, so the next Back leaves at once instead of landing on a guard that no longer guards anything
+  if (onGuardEntry()) { BG.skip++; try { history.back(); } catch (e) { BG.skip--; } }
+}
+// after the press's own handler, so Go on the level card arms the run it starts; a synthetic click (a panel closed by Back) is no press
+for (const type of ['pointerup', 'click', 'keydown']) document.addEventListener(type, (e) => { if (BG.android && !BG.armed && e.isTrusted) setTimeout(armBackGuard, 0); }, { passive: true, capture: true });
+window.addEventListener('popstate', () => {
+  const was = BG.armed;
+  BG.armed = onGuardEntry();
+  if (BG.skip) { BG.skip--; return; }
+  if (!was || BG.armed) return;
+  BG.caught++;
+  cancelTouch(); // the swipe Android took as Back may have started a hop
+  if (screens.cur) { screens.nav({ cancel: true }); return; } // an open panel closes, as Esc closes it (the pause panel resumes)
+  if (performance.now() - (screens.closedAt || -1e9) < 700) return; // the swipe's first touch already closed a panel
+  if (!backGuardLive()) return;
+  pauseGame();
+  notice('Go back again to leave the game.');
+});
+window.addEventListener('pageshow', () => { BG.armed = onGuardEntry(); BG.skip = 0; });
+
+// Canvas context loss. When the browser's GPU process restarts (memory pressure, a driver reset, a long stay in the background)
+// the farm canvas and the renderer's pre-scaled art copies come back blank. Pause the run, stop drawing while it is lost, then
+// drop the copies, set the canvas up again and redraw.
+let canvasLost = false, canvasRecoveries = 0, recoverTimer = 0;
+const ctxLost = () => !!(renderer.g.isContextLost && renderer.g.isContextLost());
+function recoverCanvas() {
+  recoverTimer = 0;
+  if (ctxLost()) return; // still lost: contextrestored brings us back here
+  canvasLost = false; canvasRecoveries++;
+  renderer.cache = new WeakMap(); renderer.w = 0; // every scaled copy is rebuilt, and the next frame sizes the canvas again
+  restDrawn = false; lastTitleDraw = -1e9;
+  kick();
+}
+const queueRecover = () => { if (!recoverTimer) recoverTimer = setTimeout(recoverCanvas, 0); };
+canvas.addEventListener('contextlost', () => { canvasLost = true; pauseGame(); });
+canvas.addEventListener('contextrestored', queueRecover);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (canvasLost || ctxLost())) { canvasLost = true; queueRecover(); } });
+
 applySettings();
-installHooks(App, { stepOnce, startLevel, startEndless, showTitle, pauseGame, resumeGame, levelDone, levelById, persist, applySettings, noteFrame, audioState, audioList, audioRender: renderAudio, pumpAudio, noiseStats });
+document.documentElement.classList.toggle('android', IS_ANDROID); // keeps buttons out of the Back-gesture edge strips (CSS --edge-guard)
+installHooks(App, { stepOnce, startLevel, startEndless, showTitle, pauseGame, resumeGame, levelDone, levelById, persist, applySettings, noteFrame,
+  backGuard(o) {
+    if (o && typeof o.android === 'boolean') { BG.android = o.android; document.documentElement.classList.toggle('android', o.android); if (!o.android) disarmBackGuard(); }
+    if (o && o.arm) armBackGuard();
+    return { android: BG.android, armed: BG.armed, onEntry: onGuardEntry(), live: backGuardLive(), arms: BG.arms, caught: BG.caught };
+  },
+  canvasLoss: () => ({ lost: canvasLost, recoveries: canvasRecoveries }), audioState, audioList, audioRender: renderAudio, pumpAudio, noiseStats });
 App.loading++;
 loadArt(typeof MANIFEST !== 'undefined' ? MANIFEST : null, App).then((art) => { renderer.art = art; }).finally(() => { App.loading--; kick(); });
 showTitle();

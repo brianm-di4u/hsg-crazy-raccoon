@@ -85,8 +85,12 @@ export function pollGamepads() {
 // below Bandit also hops up (the thumb rests low on a phone): only a swipe down hops back.
 const SWIPE_PX = 24;
 const dirOf = (dx, dy) => Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+let touchReset = null;
+// forget the touch in progress and any hop it queued (Android took the swipe as Back, see the Back guard in main.js)
+export function cancelTouch() { if (touchReset) touchReset(); I.hops.length = 0; holds.length = 0; }
 export function initTouch(zone, aim) {
   const st = { id: null, x: 0, y: 0, fired: false };
+  touchReset = () => { st.id = null; st.fired = false; };
   zone.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     st.id = e.pointerId; st.x = e.clientX; st.y = e.clientY; st.fired = false;

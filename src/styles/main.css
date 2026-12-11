@@ -264,3 +264,16 @@ body.reduced .screens.title.more::after { animation: none; }
   .title-wrap .menu .row2 .btn.lockbtn, .title-wrap .menu .row2 .btn[data-act="endless"], .title-wrap .menu .row2 .btn[data-act="daily"] { font-size: calc(13.5px * var(--text-scale)); padding-left: 4px; padding-right: 4px; }
   .title-wrap .fineprint { font-size: calc(11px * var(--text-scale)); }
 }
+
+/* ---------- Android: the Back-gesture strips (2026-12-10) ----------
+   Android reads a swipe that starts in the outer ~24 dp of either side edge (~32 dp at high sensitivity; a CSS px is a dp
+   there) as Back, and a tap that drifts there leaves the page. On Android (html.android, set from the user agent) no button
+   starts inside that strip: the HUD, the Lure button and every menu and panel keep 32 px clear at both sides. The farm itself
+   is a swipe-anywhere surface and stays full width: the Back guard in main.js covers it. iOS and desktop are unchanged. */
+html.android { --edge-guard: 32px; }
+html.android .hud .top, html.android .hud .sub { padding-left: max(var(--edge-guard), env(safe-area-inset-left)); padding-right: max(var(--edge-guard), env(safe-area-inset-right)); }
+html.android .btn.lure { right: max(var(--edge-guard), env(safe-area-inset-right)); }
+html.android .lure-left .btn.lure { right: auto; left: max(var(--edge-guard), env(safe-area-inset-left)); }
+html.android .hud .pill.tip { max-width: calc(100vw - 2 * var(--edge-guard)); }
+html.android .screens { padding-left: max(var(--edge-guard), env(safe-area-inset-left)); padding-right: max(var(--edge-guard), env(safe-area-inset-right)); }
+html.android .boot-error { left: var(--edge-guard); right: var(--edge-guard); }
