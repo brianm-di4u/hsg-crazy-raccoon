@@ -246,7 +246,7 @@ export const tests = [
             const over = await sideOverflow(t);
             t.expect(over <= 0, `${tag}: nothing overflows sideways (${over}px)`);
             const ps = await panelBoxes(t);
-            t.expect(ps.some((p) => /panel/.test(p.cls)), `${tag}: a panel is up`);
+            t.expect(ps.some((p) => /\bpanel\b/.test(p.cls)), `${tag}: a panel is up`);
             for (const p of ps) t.expect(p.l >= -0.5 && p.r >= -0.5, `${tag}: "${p.cls}" inside the viewport (left ${p.l.toFixed(0)}, right ${p.r.toFixed(0)})`);
             const row = await t.page.evaluate(() => {
               const pn = [...document.querySelectorAll('.panel')].find((e) => e.getBoundingClientRect().width > 0), r = pn && pn.querySelector(':scope > .menu.row:last-child');
